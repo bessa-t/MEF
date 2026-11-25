@@ -1,2 +1,10 @@
 Manifest.toml
-trabalho_1.pdf
+
+# Documentation and reports
+*.md
+*.pdf
+docs/
+relatorios/
+
+# Editor settings
+.vscode/
