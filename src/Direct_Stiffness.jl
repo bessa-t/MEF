@@ -1,21 +1,21 @@
 module DirectStiffness
 using LinearAlgebra, SparseArrays, TOML, Printf
 
-include("types/material_section.jl")
-include("types/geometry.jl")
-include("types/element.jl")
+include("core/material_section.jl")
+include("core/geometry.jl")
+include("core/element.jl")
 
-include("elements/truss.jl")
-include("elements/bernoulli_beam.jl")
-include("elements/frame.jl")
+include("elements/structural/truss.jl")
+include("elements/structural/bernoulli_beam.jl")
+include("elements/structural/frame.jl")
 
-include("assemble.jl")
-include("input.jl")
-include("boundary.jl")
-include("external_forces.jl")
-include("solver.jl")
-include("internal_forces.jl")
-include("report.jl")
+include("core/assemble.jl")
+include("io/toml.jl")
+include("core/boundary.jl")
+include("core/external_forces.jl")
+include("core/solver.jl")
+include("elements/internal_forces.jl")
+include("io/report.jl")
 
 # Reads the TOML and solves the model, without writing anything
 function analyze(input_path::AbstractString)
