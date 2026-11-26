@@ -11,4 +11,5 @@ include("helpers.jl")
     include("test_reference.jl")
     include("test_elements.jl")
     include("test_input_errors.jl")
+    include("test_dofmap.jl")
 end

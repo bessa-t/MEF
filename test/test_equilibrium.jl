@@ -16,14 +16,13 @@ end
 # A bar in tension pulls node i towards j and node j towards i
 @testset "3. joint equilibrium with N: $name" for name in ("2d_truss", "2d_truss_trabalho1", "3d_truss")
     (; s, F, u_pre, forces) = analyze_example(name)
-    d = s.dofs_per_node
 
     bar_forces = zeros(length(F))               # forces of the bars on the nodes
     for (e, f) in zip(s.elements, forces)
-        i, j = e.geometry.nodes
+        i, j = DS.nodes(e)
         direction = normalize(s.nodes[j] - s.nodes[i])
-        bar_forces[DS.node_dofs(i, d)] .+= f.N .* direction
-        bar_forces[DS.node_dofs(j, d)] .-= f.N .* direction
+        bar_forces[DS.node_dofs(s.dofmap, i)] .+= f.N .* direction
+        bar_forces[DS.node_dofs(s.dofmap, j)] .-= f.N .* direction
     end
 
     free = findall(isnan, u_pre)
@@ -38,7 +37,7 @@ const TRANSVERSE_LOADS = Dict("2d_beam"  => Dict(1 => -0.5),
     (; s, forces) = analyze_example(name)
 
     @testset "element $k" for (k, (e, f)) in enumerate(zip(s.elements, forces))
-        L  = e.geometry.L
+        L  = DS.bar_geometry(e, DS.element_coords(s, e)).L
         qt = get(TRANSVERSE_LOADS[name], k, 0.0)
 
         @test f.Vj ≈ f.Vi + qt * L                      atol = 1e-10

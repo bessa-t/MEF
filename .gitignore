@@ -3,7 +3,7 @@ Manifest.toml
 # Documentation and reports
 *.md
 *.pdf
-docs/
+docs
 relatorios/
 
 # Editor settings

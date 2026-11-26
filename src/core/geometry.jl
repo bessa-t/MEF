@@ -1,29 +1,28 @@
-abstract type AbstractGeom end
-
-struct GeomData2D <: AbstractGeom
-    nodes::Tuple{Int,Int}
-    c::Float64 
-    s::Float64  
-    L::Float64  
+# Geometry of a straight bar: direction cosines and length
+struct GeomData2D
+    c::Float64
+    s::Float64
+    L::Float64
 end
 
-struct GeomData3D <: AbstractGeom
-    nodes::Tuple{Int,Int}
-    l::Float64 
-    m::Float64  
-    n::Float64  
-    L::Float64  
+struct GeomData3D
+    l::Float64
+    m::Float64
+    n::Float64
+    L::Float64
 end
 
-function element_geometry(i::Int, j::Int, nodes::AbstractVector)
-    d = nodes[j] .- nodes[i]
+# X: coordinates of the two nodes of the bar. The dimension comes from the element type.
+function bar_geometry(e::StructuralElement, X)
+    xi, xj = X
+    d = xj .- xi
     L = norm(d)
-    L > 0 || error("Element between nodes $i and $j has zero length")
+    if !(L > 0)
+        i, j = nodes(e)
+        error("Element between nodes $i and $j has zero length")
+    end
 
-    return geometry_data((i, j), d ./ L, L)
+    dir = d ./ L
+    return spatial_dim(e) == 2 ? GeomData2D(dir[1], dir[2], L) :
+                                 GeomData3D(dir[1], dir[2], dir[3], L)
 end
-
-geometry_data(nodes, dir, L) =
-    length(dir) == 2 ? GeomData2D(nodes, dir[1], dir[2], L) :
-    length(dir) == 3 ? GeomData3D(nodes, dir[1], dir[2], dir[3], L) :
-    error("Dimension not supported, please verify!")

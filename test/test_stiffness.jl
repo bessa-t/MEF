@@ -2,7 +2,7 @@
 
 @testset "2. stiffness matrix: $name" for name in EXAMPLES
     (; s, K, u_pre) = analyze_example(name)
-    n = length(s.nodes) * s.dofs_per_node
+    n = DS.ndofs(s.dofmap)
 
     @test size(K) == (n, n)
     @test K ≈ K'

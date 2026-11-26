@@ -1,10 +1,9 @@
 # supports: pairs (node, values) from parse_nodal_rows
 function build_displacement_vector(s::Structure, supports)
-    d = s.dofs_per_node
-    u_vec = fill(NaN, d * nnodes(s))
+    u_vec = fill(NaN, ndofs(s.dofmap))
 
     for (node, values) in supports
-        u_vec[node_dofs(node, d)] .= values
+        u_vec[node_dofs(s.dofmap, node)] .= values
     end
 
     any(!isnan, u_vec) || error("boundary: no supports defined")

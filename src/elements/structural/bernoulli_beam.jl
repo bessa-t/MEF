@@ -1,10 +1,13 @@
-const Beam = Element{GeomData2D, Beam_Section}
+const Beam = Element{BeamKind, BeamProperty, 2}
 
+spatial_dim(::Type{Beam}) = 2
+dof_types(::Type{Beam}) = (UY, RZ)
 
-function element_stiffness(e::Beam)
-    E,L,I = e.material.E, e.geometry.L, e.section.Iz
+function element_stiffness(e::Beam, X)
+    (; c, L) = bar_geometry(e, X)
+    E,I = e.material.E, e.property.Iz
     # This matrix has no rotation: it only holds for horizontal bars with node i on the left
-    e.geometry.c ≈ 1 || error("Beam between nodes $(e.geometry.nodes) is not horizontal with node i on the left")
+    c ≈ 1 || error("Beam between nodes $(nodes(e)) is not horizontal with node i on the left")
 
     return (E * I / L^3) * [
      12     6*L   -12     6*L

@@ -48,6 +48,16 @@ analyze_string(str) = with_toml(DS.analyze, str)
             small_model(elements = "[[1, 3]]"))
     end
 
+    @testset "node with the wrong dimension" begin
+        @test_throws "node 1 has 3 coordinates, expected 2" analyze_string(
+            small_model(nodes = "[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]]"))
+    end
+
+    @testset "node without elements" begin
+        @test_throws "node 3 is not used" analyze_string(
+            small_model(nodes = "[[0.0, 0.0], [1.0, 0.0], [2.0, 0.0]]"))
+    end
+
     @testset "boundary row with the wrong number of values" begin
         @test_throws "expected 2" analyze_string(small_model(boundary = "[[1, 0.0]]"))
     end

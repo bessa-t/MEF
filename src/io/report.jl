@@ -3,19 +3,28 @@ direction_header(::GeomData3D) = "l, m, n"
 direction_str(g::GeomData2D) = @sprintf("%11.3f", rad2deg(atan(g.s, g.c)))
 direction_str(g::GeomData3D) = @sprintf("%.3f, %.3f, %.3f", g.l, g.m, g.n)
 
-# Section property shown in the elements table: the area, except for beams (no A)
-section_header(::AbstractSection) = "A"
-section_header(::Beam_Section)    = "Iz"
-section_str(sec::AbstractSection) = @sprintf("%12.4f", sec.A)
-section_str(sec::Beam_Section)    = @sprintf("%12.4e", sec.Iz)   # Iz can be very small, e.g. 2.1e-6
+# Element property shown in the elements table: the area, except for beams (no A)
+property_header(::AbstractProperty) = "A"
+property_header(::BeamProperty)     = "Iz"
+property_str(p::AbstractProperty)   = @sprintf("%12.4f", p.A)
+property_str(p::BeamProperty)       = @sprintf("%12.4e", p.Iz)   # Iz can be very small, e.g. 2.1e-6
 
 section_title(io::IO, title) = println(io, "\n", title, "\n", "-"^length(title))
+
+const DOF_LABELS = Dict(UX => "x", UY => "y", UZ => "z", RX => "θx", RY => "θy", RZ => "θz")
+
+# Global DOF number -> label, e.g. 5 in a 2D truss -> "u3x". The rotation of a 2D model is just θ.
+function dof_name(s::Structure, g::Int)
+    node, t = s.dofmap.dofs[g]
+    label = t == RZ && length(s.nodes[node]) == 2 ? "θ" : DOF_LABELS[t]
+    return "u$(node)$(label)"
+end
 
 # Plain-text report. u_pre: prescribed displacements (NaN = free), u: full solution,
 # R = K*u - F (support reactions are the entries at the prescribed DOFs),
 # forces: internal forces of each element, from element_internal_forces.
 function write_report(io::IO, s::Structure, F, u_pre, u, R, forces)
-    d = s.dofs_per_node
+    fewest, most = extrema(length(node_dofs(s.dofmap, n)) for n in 1:nnodes(s))
     prescribed = findall(!isnan, u_pre)
     free = findall(isnan, u_pre)
 
@@ -27,19 +36,21 @@ function write_report(io::IO, s::Structure, F, u_pre, u, R, forces)
     println(io, "Structure type : ", s.kind)
     println(io, "Nodes          : ", nnodes(s))
     println(io, "Elements       : ", length(s.elements))
-    println(io, "DOFs per node  : ", d)
+    println(io, "DOFs per node  : ", fewest == most ? most : "$fewest to $most")
     println(io, "DOFs total     : ", length(u), " (", length(free), " free, ",
             length(prescribed), " prescribed)")
 
     section_title(io, "2. Elements")
+    geometry(e) = bar_geometry(e, element_coords(s, e))
     println(io, @sprintf("%4s %5s %5s %12s %12s %12s  %s", "elem", "i", "j", "L", "E",
-                         isempty(s.elements) ? "" : section_header(s.elements[1].section),
-                         isempty(s.elements) ? "" : direction_header(s.elements[1].geometry)))
+                         isempty(s.elements) ? "" : property_header(s.elements[1].property),
+                         isempty(s.elements) ? "" : direction_header(geometry(s.elements[1]))))
     for (k, e) in enumerate(s.elements)
-        i, j = e.geometry.nodes
+        i, j = nodes(e)
+        g = geometry(e)
         println(io, @sprintf("%4d %5d %5d %12.4f %12.4e %s  %s", k, i, j,
-                             e.geometry.L, e.material.E, section_str(e.section),
-                             direction_str(e.geometry)))
+                             g.L, e.material.E, property_str(e.property),
+                             direction_str(g)))
     end
 
     section_title(io, "3. Applied loads")

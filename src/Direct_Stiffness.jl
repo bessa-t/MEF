@@ -1,9 +1,10 @@
 module DirectStiffness
 using LinearAlgebra, SparseArrays, TOML, Printf
 
-include("core/material_section.jl")
-include("core/geometry.jl")
+include("core/material_property.jl")
 include("core/element.jl")
+include("core/dofmap.jl")
+include("core/geometry.jl")
 
 include("elements/structural/truss.jl")
 include("elements/structural/bernoulli_beam.jl")

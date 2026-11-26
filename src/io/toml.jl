@@ -1,13 +1,18 @@
 # Single entry point for the input file: only this file knows the TOML keys and row layouts.
 # Everything downstream receives named, validated data.
 
-const SECTION_PARSERS = Dict(
-    "2d_truss" => d -> TrussSection(d["A"]),
-    "3d_truss" => d -> TrussSection(d["A"]),
-    "2d_beam"  => d -> Beam_Section(d["Iz"]),
-    "2d_frame" => d -> Frame_2D_Section(d["A"], d["Iz"]),
-    "3d_frame" => d -> Frame_3D(d["A"], d["Ix"], d["Iy"], d["Iz"],
-                                d["Jx"], d["Jy"], d["Jz"]),
+# Element type of each structure
+const ELEMENT_TYPES = Dict("2d_truss" => Truss2D, "3d_truss" => Truss3D, "2d_beam" => Beam,
+                           "2d_frame" => Frame_2D, "3d_frame" => Frame_3D)
+
+# Element property of each structure, read from an entry of [sections]
+const PROPERTY_PARSERS = Dict(
+    "2d_truss" => d -> TrussProperty(d["A"]),
+    "3d_truss" => d -> TrussProperty(d["A"]),
+    "2d_beam"  => d -> BeamProperty(d["Iz"]),
+    "2d_frame" => d -> Frame2DProperty(d["A"], d["Iz"]),
+    "3d_frame" => d -> Frame3DProperty(d["A"], d["Ix"], d["Iy"], d["Iz"],
+                                       d["Jx"], d["Jy"], d["Jz"]),
 )
 
 function load_model(path::AbstractString)
@@ -26,7 +31,7 @@ function load_model(path::AbstractString)
     # Uniform load of each element in local components (qa, qt), needed for the internal forces
     element_q = [(qa = 0.0, qt = 0.0) for _ in s.elements]
     for (e, qx, qy) in constant_loads
-        l = local_load(s.elements[e], qx, qy)
+        l = local_load(s.elements[e], element_coords(s, s.elements[e]), qx, qy)
         element_q[e] = (qa = element_q[e].qa + l.qa, qt = element_q[e].qt + l.qt)
     end
 
@@ -35,25 +40,31 @@ end
 
 function build_structure(data)
     kind = data["structure"]
-    haskey(SECTION_PARSERS, kind) ||
-        error("Unknown structure \"$kind\". Options: $(join(keys(SECTION_PARSERS), ", "))")
+    haskey(ELEMENT_TYPES, kind) ||
+        error("Unknown structure \"$kind\". Options: $(join(keys(ELEMENT_TYPES), ", "))")
 
     mesh  = data["mesh"]
-    nodes = parse_nodes(mesh["nodes"])
+    ElementType = ELEMENT_TYPES[kind]
+    nodes = parse_nodes(mesh["nodes"], spatial_dim(ElementType))
     conn  = parse_connectivity(mesh["elements"], length(nodes))
 
-    parse_section = SECTION_PARSERS[kind]
+    parse_property = PROPERTY_PARSERS[kind]
     materials = Dict(k => Material(v["E"], v["v"]) for (k, v) in data["materials"])
-    sections  = Dict(k => parse_section(v)         for (k, v) in data["sections"])
-    mats, secs = assign_properties(mesh, length(conn), materials, sections)
+    sections  = Dict(k => parse_property(v)        for (k, v) in data["sections"])
+    mats, props = assign_properties(mesh, length(conn), materials, sections)
 
-    elements = [Element(element_geometry(i, j, nodes), mats[k], secs[k])
-                for (k, (i, j)) in enumerate(conn)]
+    elements = [ElementType(conn[k], mats[k], props[k]) for k in eachindex(conn)]
 
-    return Structure(kind, DOFS_PER_NODE[kind], nodes, elements)
+    return Structure(kind, nodes, elements)
 end
 
-parse_nodes(rows) = [Float64.(row) for row in rows]
+# Rows [x, y(, z)] -> node coordinates. dim = coordinates per node of the element type
+function parse_nodes(rows, dim)
+    for (k, row) in enumerate(rows)
+        length(row) == dim || error("nodes: node $k has $(length(row)) coordinates, expected $dim")
+    end
+    return [Float64.(row) for row in rows]
+end
 
 # Rows [i, j] -> (i, j). The element number k is the position of the row.
 function parse_connectivity(rows, n_nodes)
@@ -69,26 +80,26 @@ function parse_connectivity(rows, n_nodes)
     return conn
 end
 
-# Material and section of each element: the defaults, overridden by groups in file order.
+# Material and property of each element: the defaults, overridden by groups in file order.
 function assign_properties(mesh, n_elements, materials, sections)
     mats = fill(materials[mesh["default_material"]], n_elements)
-    secs = fill(sections[mesh["default_section"]], n_elements)
+    props = fill(sections[mesh["default_section"]], n_elements)
 
     for g in get(mesh, "groups", [])
         for k in g["elements"]
             1 <= k <= n_elements ||
                 error("groups: element $k does not exist (model has $n_elements elements)")
             haskey(g, "material") && (mats[k] = materials[g["material"]])
-            haskey(g, "section")  && (secs[k] = sections[g["section"]])
+            haskey(g, "section")  && (props[k] = sections[g["section"]])
         end
     end
 
-    return mats, secs
+    return mats, props
 end
 
 # Rows [node, v1, ..., vd] (supports and nodal loads) -> pairs (node, values).
+# One value per DOF of that node.
 function parse_nodal_rows(rows, s::Structure, label)
-    d = s.dofs_per_node
     parsed = Tuple{Int,Vector{Float64}}[]
 
     for row in rows
@@ -97,6 +108,7 @@ function parse_nodal_rows(rows, s::Structure, label)
 
         1 <= node <= nnodes(s) ||
             error("$label: node $node does not exist (model has $(nnodes(s)) nodes)")
+        d = length(node_dofs(s.dofmap, node))
         length(values) == d ||
             error("$label: node $node has $(length(values)) values, expected $d")
 

@@ -1,25 +1,46 @@
 abstract type AbstractElement end
 
-struct Element{G<:AbstractGeom, S<:AbstractSection} <: AbstractElement
-    geometry :: G
+# The kind says what an element is; the abstract supertype of the kind gives its family
+abstract type ElementKind end
+abstract type StructuralKind <: ElementKind end    # bars (and shells, in the future)
+abstract type SolidKind      <: ElementKind end    # solids; concrete kinds still to come
+
+struct TrussKind{D} <: StructuralKind end          # D = spatial dimension
+struct BeamKind     <: StructuralKind end
+struct FrameKind{D} <: StructuralKind end
+
+# An element type is a concrete alias of Element{kind, property, number of nodes}, e.g. Truss2D.
+# The alias is also its constructor: Truss2D(nodes, material, property).
+#
+# Element interface. What every type declares, and the assembly relies on:
+#   nodes(e)                 global node numbers, in the local node order (any number of nodes)
+#   spatial_dim(E)           number of coordinates of each node
+#   dof_types(E)             DOFs used at each node: a tuple of DofType (dofmap.jl), listed in the
+#                            order of declaration of the enum
+#   element_family(E)        :structural or :solid
+#   element_stiffness(e, X)  Ke in global axes; rows ordered node by node, dof_types at each node
+# Post-processing: get_internal_forces(e, X, u_e, q), with u_e in the same order as Ke.
+#
+# Elements store no geometry. X holds the coordinates of the element's nodes, in the order of
+# nodes(e) (see element_coords), and each method computes from X what it needs.
+struct Element{K<:ElementKind, P<:AbstractProperty, N} <: AbstractElement
+    nodes    :: NTuple{N,Int}
     material :: Material
-    section  :: S
+    property :: P
 end
 
-# Global DOFs of the element, ordered [DOFs of node i; DOFs of node j]. d = DOFs per node.
-function element_dofs(e::Element, d)
-    i, j = e.geometry.nodes
-    return vcat(node_dofs(i, d), node_dofs(j, d))
-end
+# Families: a model is meant to hold elements of only one of them
+const StructuralElement = Element{<:StructuralKind}
+const SolidElement      = Element{<:SolidKind}
 
-function local_vectors(e::AbstractElement, v::AbstractVector)
-    T = transformation_matrix(e)
-    return  T * v
-end
-   
-struct ElementStiffness
-    nodes::Tuple{Int,Int}
-    dofs_per_node::Int
-    K::Matrix{Float64}
-end
-     
+nodes(e::Element) = e.nodes
+
+# One method per element type, next to its alias: dof_types(::Type{Truss2D}) = (UX, UY)
+function spatial_dim end
+function dof_types end
+spatial_dim(e::Element) = spatial_dim(typeof(e))
+dof_types(e::Element) = dof_types(typeof(e))
+
+element_family(::Type{<:StructuralElement}) = :structural
+element_family(::Type{<:SolidElement})      = :solid
+element_family(e::Element) = element_family(typeof(e))

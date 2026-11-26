@@ -18,22 +18,23 @@ function bending_forces(EI, L, q, v1, θ1, v2, θ2)
 end
 
 
-function get_internal_forces(t::Union{Truss2D,Truss3D}, u_e, q = (qa = 0.0, qt = 0.0))
-    u_local = transformation_matrix(t) * u_e    
-    return (N = t.material.E * t.section.A / t.geometry.L * (u_local[2] - u_local[1]),)
+function get_internal_forces(t::Union{Truss2D,Truss3D}, X, u_e, q = (qa = 0.0, qt = 0.0))
+    L = bar_geometry(t, X).L
+    u_local = transformation_matrix(t, X) * u_e
+    return (N = t.material.E * t.property.A / L * (u_local[2] - u_local[1]),)
 end
 
-function get_internal_forces(e::Beam, u_e, q = (qa = 0.0, qt = 0.0))
-    EI = e.material.E * e.section.Iz
+function get_internal_forces(e::Beam, X, u_e, q = (qa = 0.0, qt = 0.0))
+    EI = e.material.E * e.property.Iz
     v1, θ1, v2, θ2 = u_e
-    return bending_forces(EI, e.geometry.L, q.qt, v1, θ1, v2, θ2)
+    return bending_forces(EI, bar_geometry(e, X).L, q.qt, v1, θ1, v2, θ2)
 end
 
-function get_internal_forces(e::Frame_2D, u_e, q = (qa = 0.0, qt = 0.0))
-    u_local = transformation_matrix(e) * u_e    
+function get_internal_forces(e::Frame_2D, X, u_e, q = (qa = 0.0, qt = 0.0))
+    u_local = transformation_matrix(e, X) * u_e
 
-    E, A, L = e.material.E, e.section.A, e.geometry.L
-    EI = E * e.section.Iz
+    E, A, L = e.material.E, e.property.A, bar_geometry(e, X).L
+    EI = E * e.property.Iz
     N0 = E * A / L * (u_local[4] - u_local[1])      # mean axial force (tension positive)
 
     # An axial load qa makes N vary linearly: N(x) = Ni - qa*x, with mean N0
@@ -43,6 +44,6 @@ end
 
 # element_q: uniform load of each element, from load_model
 function element_internal_forces(s::Structure, u, element_q)
-    d = s.dofs_per_node
-    return [get_internal_forces(e, u[element_dofs(e, d)], q) for (e, q) in zip(s.elements, element_q)]
+    return [get_internal_forces(e, element_coords(s, e), u[element_dofs(e, s.dofmap)], q)
+            for (e, q) in zip(s.elements, element_q)]
 end
