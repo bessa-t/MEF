@@ -1,18 +1,19 @@
 # Single entry point for the input file: only this file knows the TOML keys and row layouts.
 # Everything downstream receives named, validated data.
 
-# Element type of each structure
-const ELEMENT_TYPES = Dict("2d_truss" => Truss2D, "3d_truss" => Truss3D, "2d_beam" => Beam,
-                           "2d_frame" => Frame_2D, "3d_frame" => Frame_3D)
+# Element types accepted in the input, by name
+const ELEMENT_TYPES = Dict(type_name(E) => E for E in (Truss2D, Truss3D, Beam, Frame_2D, Frame_3D))
 
-# Element property of each structure, read from an entry of [sections]
+# Planned element types: asking for one of them gives a clear message
+const SOLID_NAMES = ("2d_solid", "tri3", "quad4")
+
+# How each element type reads its entry of [properties]: property struct and keys, in field order
 const PROPERTY_PARSERS = Dict(
-    "2d_truss" => d -> TrussProperty(d["A"]),
-    "3d_truss" => d -> TrussProperty(d["A"]),
-    "2d_beam"  => d -> BeamProperty(d["Iz"]),
-    "2d_frame" => d -> Frame2DProperty(d["A"], d["Iz"]),
-    "3d_frame" => d -> Frame3DProperty(d["A"], d["Ix"], d["Iy"], d["Iz"],
-                                       d["Jx"], d["Jy"], d["Jz"]),
+    Truss2D  => (TrussProperty,   ("A",)),
+    Truss3D  => (TrussProperty,   ("A",)),
+    Beam     => (BeamProperty,    ("Iz",)),
+    Frame_2D => (Frame2DProperty, ("A", "Iz")),
+    Frame_3D => (Frame3DProperty, ("A", "Ix", "Iy", "Iz", "Jx", "Jy", "Jz")),
 )
 
 function load_model(path::AbstractString)
@@ -39,23 +40,57 @@ function load_model(path::AbstractString)
 end
 
 function build_structure(data)
-    kind = data["structure"]
-    haskey(ELEMENT_TYPES, kind) ||
-        error("Unknown structure \"$kind\". Options: $(join(keys(ELEMENT_TYPES), ", "))")
+    haskey(data, "mesh_file") &&
+        error("mesh_file: solid models (Gmsh meshes) are not implemented yet")
+    haskey(data, "sections") &&
+        error("[sections] was renamed to [properties], and default_section to default_property")
 
-    mesh  = data["mesh"]
-    ElementType = ELEMENT_TYPES[kind]
-    nodes = parse_nodes(mesh["nodes"], spatial_dim(ElementType))
-    conn  = parse_connectivity(mesh["elements"], length(nodes))
+    mesh = data["mesh"]
+    conn = parse_connectivity(mesh["elements"], length(mesh["nodes"]))
+    isempty(conn) && error("elements: the model has no elements")
 
-    parse_property = PROPERTY_PARSERS[kind]
+    names, mat_names, prop_names = assign_names(mesh, default_element(data, mesh), length(conn))
+    types = element_type.(names)
+    check_compatibility(types)
+    nodes = parse_nodes(mesh["nodes"], spatial_dim(first(types)))
+
     materials = Dict(k => Material(v["E"], v["v"]) for (k, v) in data["materials"])
-    sections  = Dict(k => parse_property(v)        for (k, v) in data["sections"])
-    mats, props = assign_properties(mesh, length(conn), materials, sections)
+    elements = [E(conn[k], lookup(materials, mat_names[k], "materials"),
+                  parse_property(E, prop_names[k],
+                                 lookup(data["properties"], prop_names[k], "properties")))
+                for (k, E) in enumerate(types)]
 
-    elements = [ElementType(conn[k], mats[k], props[k]) for k in eachindex(conn)]
+    return Structure(nodes, elements)
+end
 
-    return Structure(kind, nodes, elements)
+# `structure = "..."` at the top is a shortcut for mesh.default_element
+function default_element(data, mesh)
+    top, inside = haskey(data, "structure"), haskey(mesh, "default_element")
+    top && inside && error("use either structure or mesh.default_element, not both")
+    top || inside || error("element type not given: set structure or mesh.default_element")
+    return top ? data["structure"] : mesh["default_element"]
+end
+
+function element_type(name)
+    name in SOLID_NAMES &&
+        error("element type \"$name\": solid elements are not implemented yet")
+    haskey(ELEMENT_TYPES, name) || error("Unknown element type \"$name\". Options: ",
+                                         join(sort!(collect(keys(ELEMENT_TYPES))), ", "))
+    return ELEMENT_TYPES[name]
+end
+
+lookup(table, name, label) =
+    haskey(table, name) ? table[name] : error("$label: \"$name\" is not defined")
+
+# Reads an entry of [properties] as the property of element type E. Extra keys are ignored, so one
+# entry can serve several element types.
+function parse_property(E, name, entry)
+    Property, required = PROPERTY_PARSERS[E]
+    for key in required
+        haskey(entry, key) ||
+            error("properties: \"$name\" has no \"$key\", needed by $(type_name(E))")
+    end
+    return Property((entry[key] for key in required)...)
 end
 
 # Rows [x, y(, z)] -> node coordinates. dim = coordinates per node of the element type
@@ -80,21 +115,25 @@ function parse_connectivity(rows, n_nodes)
     return conn
 end
 
-# Material and property of each element: the defaults, overridden by groups in file order.
-function assign_properties(mesh, n_elements, materials, sections)
-    mats = fill(materials[mesh["default_material"]], n_elements)
-    props = fill(sections[mesh["default_section"]], n_elements)
+# Names of the element type, material and property of each element: the defaults, overridden by
+# groups in file order.
+function assign_names(mesh, default_type, n_elements)
+    types = fill(default_type, n_elements)
+    mats  = fill(mesh["default_material"], n_elements)
+    props = fill(mesh["default_property"], n_elements)
 
     for g in get(mesh, "groups", [])
+        haskey(g, "section") && error("groups: \"section\" was renamed to \"property\"")
         for k in g["elements"]
             1 <= k <= n_elements ||
                 error("groups: element $k does not exist (model has $n_elements elements)")
-            haskey(g, "material") && (mats[k] = materials[g["material"]])
-            haskey(g, "section")  && (props[k] = sections[g["section"]])
+            haskey(g, "element")  && (types[k] = g["element"])
+            haskey(g, "material") && (mats[k]  = g["material"])
+            haskey(g, "property") && (props[k] = g["property"])
         end
     end
 
-    return mats, props
+    return types, mats, props
 end
 
 # Rows [node, v1, ..., vd] (supports and nodal loads) -> pairs (node, values).
@@ -119,7 +158,7 @@ function parse_nodal_rows(rows, s::Structure, label)
 end
 
 # Rows [element, qx, qy] -> triples (element, qx, qy): uniform load per unit length of bar, in global
-# axes. The frame accepts any bar; the beam only horizontal bars (checked by its stiffness) and qx = 0.
+# axes. A frame accepts any bar load; a beam only qx = 0 (its stiffness requires it to be horizontal).
 function parse_constant_loads(rows, s::Structure)
     parsed = Tuple{Int,Float64,Float64}[]
 
@@ -128,11 +167,12 @@ function parse_constant_loads(rows, s::Structure)
             error("constant_loads: row $row has $(length(row)) values, expected 3 (element, qx, qy)")
         e, qx, qy = Int(row[1]), Float64(row[2]), Float64(row[3])
 
-        s.kind in ("2d_beam", "2d_frame") ||
-            error("constant_loads: not supported for structure \"$(s.kind)\"")
         1 <= e <= length(s.elements) ||
             error("constant_loads: element $e does not exist (model has $(length(s.elements)) elements)")
-        (s.kind == "2d_frame" || qx == 0) ||
+        element = s.elements[e]
+        element isa Union{Beam,Frame_2D} ||
+            error("constant_loads: not supported for element $e ($(type_name(element)))")
+        (element isa Frame_2D || qx == 0) ||
             error("constant_loads: element $e is a beam (no axial DOF), qx must be 0")
 
         push!(parsed, (e, qx, qy))

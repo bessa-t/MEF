@@ -8,12 +8,12 @@ structure = "2d_beam"
 [materials]
 steel = { E = 180e6, v = 0.3 }    # E [kN/m2] (180 GPa), v [-]
 
-[sections]
+[properties]
 sec_1 = { Iz = 2.1e-6 }           # Iz [m4]
 
 [mesh]
 default_material = "steel"
-default_section = "sec_1"
+default_property = "sec_1"
 
 # Node i is the i-th line. Coordinates: x, y
 nodes = [

@@ -7,12 +7,12 @@ structure = "2d_truss"
 [materials]
 steel = { E = 1.8e6, v = 0.3 }    # E [kgf/cm2], v [-]
 
-[sections]
+[properties]
 sec_1 = { A = 50.0 }              # A [cm2]
 
 [mesh]
 default_material = "steel"
-default_section = "sec_1"
+default_property = "sec_1"
 
 # Node i is the i-th line. Coordinates: x, y
 nodes = [
@@ -35,7 +35,7 @@ elements = [
 ]
 
 groups = [
-    { elements = [4, 5], material = "steel", section = "sec_1" },
+    { elements = [4, 5], material = "steel", property = "sec_1" },
 ]
 
 # node, ux, uy  (prescribed displacement in cm)

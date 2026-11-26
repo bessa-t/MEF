@@ -11,7 +11,7 @@ function first_difference(expected, actual)
     return nothing
 end
 
-@testset "1. regression: $name" for name in EXAMPLES
+@testset "1. regression: $name" for name in (EXAMPLES..., MIXED_EXAMPLE)
     mktempdir() do dir                          # never write to outputs/ during the tests
         report = DS.run_analysis("inputs/$name.toml"; output_dir = dir)
         diff = first_difference(readlines(joinpath(ROOT, "outputs", "$name.txt")),

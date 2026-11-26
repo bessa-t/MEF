@@ -14,6 +14,7 @@ struct FrameKind{D} <: StructuralKind end
 #
 # Element interface. What every type declares, and the assembly relies on:
 #   nodes(e)                 global node numbers, in the local node order (any number of nodes)
+#   type_name(E)             name of the type in the input file and in the report
 #   spatial_dim(E)           number of coordinates of each node
 #   dof_types(E)             DOFs used at each node: a tuple of DofType (dofmap.jl), listed in the
 #                            order of declaration of the enum
@@ -36,11 +37,23 @@ const SolidElement      = Element{<:SolidKind}
 nodes(e::Element) = e.nodes
 
 # One method per element type, next to its alias: dof_types(::Type{Truss2D}) = (UX, UY)
+function type_name end
 function spatial_dim end
 function dof_types end
+type_name(e::Element) = type_name(typeof(e))
 spatial_dim(e::Element) = spatial_dim(typeof(e))
 dof_types(e::Element) = dof_types(typeof(e))
 
 element_family(::Type{<:StructuralElement}) = :structural
 element_family(::Type{<:SolidElement})      = :solid
 element_family(e::Element) = element_family(typeof(e))
+
+# Element types of one family and one spatial dimension can be mixed in a model.
+# Takes elements or element types.
+function check_compatibility(elements)
+    length(unique(map(element_family, elements))) <= 1 ||
+        error("mixing structural and solid elements is not implemented yet")
+    length(unique(map(spatial_dim, elements))) <= 1 ||
+        error("mixing 2D and 3D elements is not implemented yet")
+    return nothing
+end

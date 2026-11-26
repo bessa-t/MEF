@@ -9,12 +9,12 @@ structure = "3d_frame"
 steel = { E = 180e6, v = 0.3 }    # E [kN/m2] (180 GPa), v [-]; G = E / (2(1+v)) is derived
 
 # The statement gives only I = 2.1e-6 m4 and J = 3.5e-6 m4: used for every inertia / torsion entry.
-[sections]
+[properties]
 sec_1 = { A = 5.0e-3, Ix = 2.1e-6, Iy = 2.1e-6, Iz = 2.1e-6, Jx = 3.5e-6, Jy = 3.5e-6, Jz = 3.5e-6 }
 
 [mesh]
 default_material = "steel"
-default_section = "sec_1"
+default_property = "sec_1"
 
 # Node i is the i-th line. Coordinates: x, y, z
 nodes = [

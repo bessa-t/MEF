@@ -1,13 +1,14 @@
 struct Structure{E<:Element}
-    kind::String
     nodes::Vector{Vector{Float64}}    # coordinates; node k = nodes[k]
     elements::Vector{E}
     dofmap::DofMap
 end
 
-# The DOF map comes from the elements
-Structure(kind, nodes, elements) =
-    Structure(kind, nodes, elements, build_dofmap(length(nodes), elements))
+# The elements must be compatible; the DOF map comes from them
+function Structure(nodes, elements)
+    check_compatibility(elements)
+    return Structure(nodes, elements, build_dofmap(length(nodes), elements))
+end
 
 nnodes(s::Structure) = length(s.nodes)
 

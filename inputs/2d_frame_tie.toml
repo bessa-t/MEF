@@ -1,0 +1,47 @@
+# Mixed example: 2D frame cantilever hung at its tip by a truss tie
+# Units: kN and m
+# Global axes: x to the right, y up. Rotation positive counterclockwise.
+# DOFs: ux, uy, theta at the frame nodes; ux, uy at node 3 (only the tie)
+
+structure = "2d_frame"            # element type of every element not listed in a group
+
+[materials]
+steel = { E = 180e6, v = 0.3 }    # E [kN/m2] (180 GPa), v [-]
+
+[properties]
+beam_sec = { A = 5.0e-3, Iz = 4.0e-5 }   # A [m2], Iz [m4]
+tie_sec  = { A = 2.0e-5 }                # A [m2]
+
+[mesh]
+default_material = "steel"
+default_property = "beam_sec"
+
+# Node i is the i-th line. Coordinates: x, y
+nodes = [
+    [0.0, 0.0],   # node 1 (fixed wall)
+    [2.0, 0.0],   # node 2 (tip, loaded)
+    [2.0, 1.5],   # node 3 (top of the tie)
+]
+
+# Element k is the k-th line. Node i, node j
+elements = [
+    [1, 2],   # element 1: cantilever (frame)
+    [2, 3],   # element 2: tie (truss)
+]
+
+groups = [
+    { elements = [2], element = "2d_truss", property = "tie_sec" },
+]
+
+# node, then one value per DOF of that node
+#   0.0 = locked | nan = free | any other value = settlement
+boundary = [
+    [1, 0.0, 0.0, 0.0],   # node 1: clamped (ux, uy, theta)
+    [3, 0.0, 0.0],        # node 3: pinned (ux, uy)
+]
+
+# node, Fx, Fy [kN], M [kN.m]
+[loads]
+nodal_loads = [
+    [2, 0.0, -10.0, 0.0],
+]

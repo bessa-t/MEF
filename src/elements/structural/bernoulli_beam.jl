@@ -1,5 +1,6 @@
 const Beam = Element{BeamKind, BeamProperty, 2}
 
+type_name(::Type{Beam}) = "2d_beam"
 spatial_dim(::Type{Beam}) = 2
 dof_types(::Type{Beam}) = (UY, RZ)
 

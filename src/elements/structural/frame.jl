@@ -1,11 +1,13 @@
 const Frame_2D = Element{FrameKind{2}, Frame2DProperty, 2}
 
+type_name(::Type{Frame_2D}) = "2d_frame"
 spatial_dim(::Type{Frame_2D}) = 2
 dof_types(::Type{Frame_2D}) = (UX, UY, RZ)
 
 # 3D frame: only the interface; element_stiffness is not implemented yet
 const Frame_3D = Element{FrameKind{3}, Frame3DProperty, 2}
 
+type_name(::Type{Frame_3D}) = "3d_frame"
 spatial_dim(::Type{Frame_3D}) = 3
 dof_types(::Type{Frame_3D}) = (UX, UY, UZ, RX, RY, RZ)
 

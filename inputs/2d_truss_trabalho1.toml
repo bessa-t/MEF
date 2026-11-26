@@ -7,12 +7,12 @@ structure = "2d_truss"
 [materials]
 steel = { E = 180e6, v = 0.3 }    # E [kN/m2] (180 GPa), v [-]
 
-[sections]
+[properties]
 sec_1 = { A = 5.0e-3 }            # A [m2]
 
 [mesh]
 default_material = "steel"
-default_section = "sec_1"
+default_property = "sec_1"
 
 # Node i is the i-th line. Coordinates: x, y
 nodes = [

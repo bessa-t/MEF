@@ -1,0 +1,64 @@
+DIRECT STIFFNESS METHOD - REPORT
+================================
+(values in the units of the input file)
+
+1. Model
+--------
+Structure type : 2d_frame + 2d_truss
+Nodes          : 3
+Elements       : 2
+DOFs per node  : 2 to 3
+DOFs total     : 8 (3 free, 5 prescribed)
+
+2. Elements
+-----------
+2d_frame
+elem     i     j            L            E            A  angle [deg]
+   1     1     2       2.0000   1.8000e+08       0.0050        0.000
+
+2d_truss
+elem     i     j            L            E            A  angle [deg]
+   2     2     3       1.5000   1.8000e+08   2.0000e-05       90.000
+
+3. Applied loads
+----------------
+F2y            -10.0000
+
+4. Prescribed displacements
+---------------------------
+u1x            0.000000
+u1y            0.000000
+u1θ            0.000000
+u3x            0.000000
+u3y            0.000000
+
+5. Nodal displacements
+----------------------
+DOF                 value
+u1x          0.000000e+00
+u1y          0.000000e+00
+u1θ          0.000000e+00
+u2x          0.000000e+00
+u2y         -1.960784e-03
+u2θ         -1.470588e-03
+u3x          0.000000e+00
+u3y          0.000000e+00
+
+6. Support reactions
+--------------------
+DOF                 value
+R1x                0.0000
+R1y                5.2941
+R1θ               10.5882
+R3x                0.0000
+R3y                4.7059
+
+7. Internal forces
+------------------
+2d_frame
+elem             Ni             Nj             Vi             Vj             Mi             Mj
+   1         0.0000         0.0000         5.2941         5.2941       -10.5882         0.0000
+
+2d_truss
+elem              N
+   2         4.7059

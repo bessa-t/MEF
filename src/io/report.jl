@@ -6,7 +6,8 @@ direction_str(g::GeomData3D) = @sprintf("%.3f, %.3f, %.3f", g.l, g.m, g.n)
 # Element property shown in the elements table: the area, except for beams (no A)
 property_header(::AbstractProperty) = "A"
 property_header(::BeamProperty)     = "Iz"
-property_str(p::AbstractProperty)   = @sprintf("%12.4f", p.A)
+property_str(p::AbstractProperty)   =      # a small area would print as 0.0000
+    p.A < 1e-3 ? @sprintf("%12.4e", p.A) : @sprintf("%12.4f", p.A)
 property_str(p::BeamProperty)       = @sprintf("%12.4e", p.Iz)   # Iz can be very small, e.g. 2.1e-6
 
 section_title(io::IO, title) = println(io, "\n", title, "\n", "-"^length(title))
@@ -18,6 +19,24 @@ function dof_name(s::Structure, g::Int)
     node, t = s.dofmap.dofs[g]
     label = t == RZ && length(s.nodes[node]) == 2 ? "θ" : DOF_LABELS[t]
     return "u$(node)$(label)"
+end
+
+# Elements grouped by type, in order of first appearance: pairs (type name, element numbers)
+function elements_by_type(s::Structure)
+    names = type_name.(s.elements)
+    return [(name, findall(==(name), names)) for name in unique(names)]
+end
+
+# Calls table(element numbers) once per element type. The type is only named if there are several.
+function table_per_type(table, io::IO, s::Structure)
+    groups = elements_by_type(s)
+    for (i, (name, numbers)) in enumerate(groups)
+        if length(groups) > 1
+            i > 1 && println(io)
+            println(io, name)
+        end
+        table(numbers)
+    end
 end
 
 # Plain-text report. u_pre: prescribed displacements (NaN = free), u: full solution,
@@ -33,7 +52,7 @@ function write_report(io::IO, s::Structure, F, u_pre, u, R, forces)
     println(io, "(values in the units of the input file)")
 
     section_title(io, "1. Model")
-    println(io, "Structure type : ", s.kind)
+    println(io, "Structure type : ", join(first.(elements_by_type(s)), " + "))
     println(io, "Nodes          : ", nnodes(s))
     println(io, "Elements       : ", length(s.elements))
     println(io, "DOFs per node  : ", fewest == most ? most : "$fewest to $most")
@@ -42,15 +61,18 @@ function write_report(io::IO, s::Structure, F, u_pre, u, R, forces)
 
     section_title(io, "2. Elements")
     geometry(e) = bar_geometry(e, element_coords(s, e))
-    println(io, @sprintf("%4s %5s %5s %12s %12s %12s  %s", "elem", "i", "j", "L", "E",
-                         isempty(s.elements) ? "" : property_header(s.elements[1].property),
-                         isempty(s.elements) ? "" : direction_header(geometry(s.elements[1]))))
-    for (k, e) in enumerate(s.elements)
-        i, j = nodes(e)
-        g = geometry(e)
-        println(io, @sprintf("%4d %5d %5d %12.4f %12.4e %s  %s", k, i, j,
-                             g.L, e.material.E, property_str(e.property),
-                             direction_str(g)))
+    table_per_type(io, s) do numbers
+        head = s.elements[numbers[1]]
+        println(io, @sprintf("%4s %5s %5s %12s %12s %12s  %s", "elem", "i", "j", "L", "E",
+                             property_header(head.property), direction_header(geometry(head))))
+        for k in numbers
+            e = s.elements[k]
+            i, j = nodes(e)
+            g = geometry(e)
+            println(io, @sprintf("%4d %5d %5d %12.4f %12.4e %s  %s", k, i, j,
+                                 g.L, e.material.E, property_str(e.property),
+                                 direction_str(g)))
+        end
     end
 
     section_title(io, "3. Applied loads")
@@ -78,11 +100,12 @@ function write_report(io::IO, s::Structure, F, u_pre, u, R, forces)
     end
 
     section_title(io, "7. Internal forces")
-    if !isempty(forces)
-        println(io, @sprintf("%4s", "elem"), join(@sprintf(" %14s", name) for name in keys(forces[1])))
-    end
-    for (k, f) in enumerate(forces)
-        println(io, @sprintf("%4d", k), join(@sprintf(" %14.4f", value) for value in f))
+    table_per_type(io, s) do numbers
+        println(io, @sprintf("%4s", "elem"),
+                join(@sprintf(" %14s", name) for name in keys(forces[numbers[1]])))
+        for k in numbers
+            println(io, @sprintf("%4d", k), join(@sprintf(" %14.4f", value) for value in forces[k]))
+        end
     end
 end
 

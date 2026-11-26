@@ -1,5 +1,6 @@
 const Truss2D = Element{TrussKind{2}, TrussProperty, 2}
 
+type_name(::Type{Truss2D}) = "2d_truss"
 spatial_dim(::Type{Truss2D}) = 2
 dof_types(::Type{Truss2D}) = (UX, UY)
 
@@ -22,6 +23,7 @@ end
 
 const Truss3D = Element{TrussKind{3}, TrussProperty, 2}
 
+type_name(::Type{Truss3D}) = "3d_truss"
 spatial_dim(::Type{Truss3D}) = 3
 dof_types(::Type{Truss3D}) = (UX, UY, UZ)
 
