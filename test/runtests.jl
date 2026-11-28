@@ -5,11 +5,8 @@ include("../src/Direct_Stiffness.jl")
 include("helpers.jl")
 
 @testset "DirectStiffness" begin
-    include("test_regression.jl")
-    include("test_stiffness.jl")
-    include("test_equilibrium.jl")
-    include("test_reference.jl")
-    include("test_elements.jl")
-    include("test_input_errors.jl")
-    include("test_dofmap.jl")
+    # every test_*.jl file present in this folder
+    for file in filter(f -> occursin(r"^test_.*\.jl$", f), readdir(@__DIR__))
+        include(file)
+    end
 end

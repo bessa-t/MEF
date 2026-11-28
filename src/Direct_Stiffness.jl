@@ -1,6 +1,10 @@
 module DirectStiffness
 using LinearAlgebra, SparseArrays, TOML, Printf
 
+include("isoparametric/shape_functions.jl")   # first: pure functions, depend on nothing else
+include("isoparametric/integration.jl")
+include("isoparametric/jacobian.jl")
+
 include("core/material_property.jl")
 include("core/element.jl")
 include("core/dofmap.jl")
