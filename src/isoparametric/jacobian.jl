@@ -1,6 +1,6 @@
-# Mapping from the reference element to the real one, with J = dNdξ * X (d × d).
+# Mapping from the parametric domain to the real element, with J = dNdξ * X (d × d).
 # Generic in the dimension d, which comes from the sizes of the matrices.
-#   dNdξ : d × N derivatives on the reference element, one row per reference
+#   dNdξ : d × N derivatives in the parametric domain, one row per parametric
 #          coordinate: ∂N/∂ξ, then ∂N/∂η (d ≥ 2), then ∂N/∂ζ (d = 3)
 #   X    : N × d node coordinates, row a = node a: (x, y) or (x, y, z)
 # Returns (dNdx, det J), with dNdx = J \ dNdξ (d × N).

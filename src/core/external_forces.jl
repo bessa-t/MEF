@@ -17,6 +17,18 @@ function equivalent_nodal_loads(e::Frame_2D, X, qx, qy)
     return transformation_matrix(e, X)' * f_local          
 end
 
+# Nodal equivalents of a uniform traction (qx, qy), force per area in global axes, on the edge of a
+# solid of thickness t. One row (fx, fy) per edge node: f_a = integral of N_a q t ds
+function edge_nodal_loads(shp, X, qx, qy, t)
+    coords = coordinate_matrix(X)
+    f = zeros(length(shape_nodes(shp)), 2)
+    for (ξ, w) in gauss_points_and_weights(shp, full_order(shp))
+        ds = norm(shape_derivatives(shp, ξ) * coords)     # edge length per unit of ξ
+        f .+= shape_functions(shp, ξ) * [qx qy] .* (t * ds * w)
+    end
+    return f
+end
+
 # nodal_loads: pairs (node, values) from parse_nodal_rows
 # constant_loads:  (element, qx, qy) from parse_constant_loads
 # Returns (f_vec, f_dist): loads applied at the nodes and nodal equivalents of the distributed loads.

@@ -3,14 +3,17 @@ abstract type AbstractElement end
 # The kind says what an element is; the abstract supertype of the kind gives its family
 abstract type ElementKind end
 abstract type StructuralKind <: ElementKind end    # bars (and shells, in the future)
-abstract type SolidKind      <: ElementKind end    # solids; concrete kinds still to come
+abstract type SolidKind      <: ElementKind end    # solids
 
 struct TrussKind{D} <: StructuralKind end          # D = spatial dimension
 struct BeamKind     <: StructuralKind end
 struct FrameKind{D} <: StructuralKind end
+struct TriKind      <: SolidKind end               # shape of the 2D solids
+struct QuadKind     <: SolidKind end
 
-# An element type is a concrete alias of Element{kind, property, number of nodes}, e.g. Truss2D.
+# An element type is an alias of Element{kind, property, number of nodes}, e.g. Truss2D.
 # The alias is also its constructor: Truss2D(nodes, material, property).
+# Bars fix the property; solids leave it as a parameter, e.g. Quad4{PlaneStrain}.
 #
 # Element interface. What every type declares, and the assembly relies on:
 #   nodes(e)                 global node numbers, in the local node order (any number of nodes)
@@ -20,6 +23,8 @@ struct FrameKind{D} <: StructuralKind end
 #                            order of declaration of the enum
 #   element_family(E)        :structural or :solid
 #   element_stiffness(e, X)  Ke in global axes; rows ordered node by node, dof_types at each node
+# Solids also declare shape(E), its shape in the parametric domain; their element_stiffness is shared
+# (elements/solids/continuum.jl) and their property gives gauss, thickness and constitutive_matrix.
 # Post-processing: get_internal_forces(e, X, u_e, q), with u_e in the same order as Ke.
 #
 # Elements store no geometry. X holds the coordinates of the element's nodes, in the order of

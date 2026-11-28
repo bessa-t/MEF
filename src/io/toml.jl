@@ -4,8 +4,8 @@
 # Element types accepted in the input, by name
 const ELEMENT_TYPES = Dict(type_name(E) => E for E in (Truss2D, Truss3D, Beam, Frame_2D, Frame_3D))
 
-# Planned element types: asking for one of them gives a clear message
-const SOLID_NAMES = ("2d_solid", "tri3", "quad4")
+# Solid types come from a mesh file (gmsh.jl); asking for one of them in [mesh] gives a clear message
+const SOLID_NAMES = ("2d_solid", "tri3", "quad4", "quad8")
 
 # How each element type reads its entry of [properties]: property struct and keys, in field order
 const PROPERTY_PARSERS = Dict(
@@ -18,6 +18,7 @@ const PROPERTY_PARSERS = Dict(
 
 function load_model(path::AbstractString)
     data  = TOML.parsefile(path)
+    haskey(data, "mesh_file") && return load_solid_model(data)
     s     = build_structure(data)
     loads = get(data, "loads", Dict())
 
@@ -40,8 +41,6 @@ function load_model(path::AbstractString)
 end
 
 function build_structure(data)
-    haskey(data, "mesh_file") &&
-        error("mesh_file: solid models (Gmsh meshes) are not implemented yet")
     haskey(data, "sections") &&
         error("[sections] was renamed to [properties], and default_section to default_property")
 
@@ -73,7 +72,8 @@ end
 
 function element_type(name)
     name in SOLID_NAMES &&
-        error("element type \"$name\": solid elements are not implemented yet")
+        error("element type \"$name\": solid elements are not implemented yet in [mesh], ",
+              "use mesh_file")
     haskey(ELEMENT_TYPES, name) || error("Unknown element type \"$name\". Options: ",
                                          join(sort!(collect(keys(ELEMENT_TYPES))), ", "))
     return ELEMENT_TYPES[name]
@@ -179,4 +179,118 @@ function parse_constant_loads(rows, s::Structure)
     end
 
     return parsed
+end
+
+# ---------------------------------------------------------------------------------------------------
+# Solid models: the mesh comes from mesh_file, and [domains], [boundary] and [loads] give the values
+# of its physical groups, by name.
+
+# plane = "stress" or "strain" in [properties]
+const PLANE_PROPERTIES = Dict("stress" => PlaneStress, "strain" => PlaneStrain)
+
+# Keys of a [boundary] and of a [loads] entry, in the order of the DOFs of a node
+const SUPPORT_KEYS = ("ux", "uy")
+const TRACTION_KEYS = ("qx", "qy")
+
+# Shape of a loaded edge, by Gmsh code
+const EDGE_SHAPES = Dict(1 => Line2Shape())
+
+function load_solid_model(data)
+    (haskey(data, "structure") || haskey(data, "mesh")) &&
+        error("mesh_file together with structure or [mesh] is not implemented yet: ",
+              "a solid model takes its mesh only from the file")
+
+    # relative paths are resolved from the project root
+    mesh = read_msh(joinpath(@__DIR__, "..", "..", data["mesh_file"]))
+    s = build_solid_structure(data, mesh)
+
+    u_pre = build_displacement_vector(s, parse_group_supports(data["boundary"], mesh, s))
+    f_vec = zeros(ndofs(s.dofmap))
+    f_dist, _ = build_F_vector(s, parse_edge_loads(get(data, "loads", Dict()), mesh, s), [])
+
+    return (; s, u_pre, F = f_vec .+ f_dist, f_vec, f_dist, element_q = [])
+end
+
+# [domains]: area group => { material, property }. Every area group of the mesh needs an entry.
+function build_solid_structure(data, mesh)
+    domains = data["domains"]
+    for name in keys(mesh.domains)
+        haskey(domains, name) || error("domains: no entry for the mesh group \"$name\"")
+    end
+
+    elements = SolidElement[]
+    for name in sort!(collect(keys(domains)))
+        entry = domains[name]
+        group = lookup(mesh.domains, name, "domains (groups of the mesh)")
+        v = lookup(data["materials"], entry["material"], "materials")
+        material = Material(v["E"], v["v"])
+        property = parse_plane_property(entry["property"],
+                                        lookup(data["properties"], entry["property"], "properties"))
+        append!(elements, [GMSH_TYPES[code](Tuple(conn), material, property) for (code, conn) in group])
+    end
+
+    allunique(Set(nodes(e)) for e in elements) ||
+        error("domains: an element is in two area groups of the mesh")
+
+    return Structure(mesh.nodes, map(identity, elements))    # narrows the element type of the vector
+end
+
+# Property of a 2D solid: { plane, t, gauss }. t is optional in plane strain (1), gauss always.
+function parse_plane_property(name, entry)
+    plane = get(entry, "plane", nothing)
+    haskey(PLANE_PROPERTIES, plane) ||
+        error("properties: \"$name\" needs plane = \"stress\" or \"strain\"")
+    (plane == "strain" || haskey(entry, "t")) ||
+        error("properties: \"$name\" has no \"t\", needed in plane stress")
+    return PLANE_PROPERTIES[plane](get(entry, "t", 1.0), get(entry, "gauss", nothing))
+end
+
+# Values of a group entry, one per key; a missing key gives `missing_value`
+function group_values(entry, keys_, missing_value, label)
+    for key in keys(entry)
+        key in keys_ || error("$label: unknown key \"$key\". Options: ", join(keys_, ", "))
+    end
+    return [Float64(get(entry, key, missing_value)) for key in keys_]
+end
+
+# [boundary]: edge or point group => { ux, uy }; a missing key leaves the DOF free.
+# A node in two groups gets the supports of both. Returns pairs (node, values).
+function parse_group_supports(boundary, mesh, s::Structure)
+    supports = Dict{Int,Vector{Float64}}()
+    for (name, entry) in boundary
+        group = lookup(mesh.edges, name, "boundary (line and point groups of the mesh)")
+        values = group_values(entry, SUPPORT_KEYS, NaN, "boundary: $name")
+
+        for n in unique(n for (_, conn) in group for n in conn), (k, value) in enumerate(values)
+            isnan(value) && continue
+            node = get!(() -> fill(NaN, length(SUPPORT_KEYS)), supports, n)
+            (isnan(node[k]) || node[k] == value) ||
+                error("boundary: two groups prescribe different $(SUPPORT_KEYS[k]) at node $n")
+            node[k] = value
+        end
+    end
+    return collect(supports)
+end
+
+# [loads]: line group => { qx, qy }, traction (force per area) in global axes.
+# Returns the equivalent pairs (node, values).
+function parse_edge_loads(loads, mesh, s::Structure)
+    nodal = Tuple{Int,Vector{Float64}}[]
+    for (name, entry) in loads
+        group = lookup(mesh.edges, name, "loads (line groups of the mesh)")
+        qx, qy = group_values(entry, TRACTION_KEYS, 0.0, "loads: $name")
+
+        for (code, conn) in group
+            haskey(EDGE_SHAPES, code) ||
+                error("loads: \"$name\" must be a group of 2-node lines (loads on points and on ",
+                      "quadratic edges are not implemented yet)")
+            owner = findfirst(e -> issubset(conn, nodes(e)), s.elements)
+            owner === nothing && error("loads: edge $conn of \"$name\" is not part of any element")
+
+            f = edge_nodal_loads(EDGE_SHAPES[code], s.nodes[conn], qx, qy,
+                                 thickness(s.elements[owner].property))
+            append!(nodal, [(n, f[a, :]) for (a, n) in enumerate(conn)])
+        end
+    end
+    return nodal
 end
