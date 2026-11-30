@@ -1,0 +1,30 @@
+# Flat shell cantilever. Units: N, m, Pa. The normal drilling rotations are restrained.
+structure = "shell8"
+
+[materials]
+steel = { E = 2.1e11, v = 0.3 }
+
+[properties]
+plate = { t = 0.1 }
+
+[mesh]
+default_material = "steel"
+default_property = "plate"
+nodes = [[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [2.0, 1.0, 0.0], [0.0, 1.0, 0.0],
+         [1.0, 0.0, 0.0], [2.0, 0.5, 0.0], [1.0, 1.0, 0.0], [0.0, 0.5, 0.0]]
+elements = [[1, 2, 3, 4, 5, 6, 7, 8]]
+# node, ux, uy, uz, rx, ry, rz; NaN denotes a free DOF
+boundary = [
+    [1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    [4, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    [8, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    [2, nan, nan, nan, nan, nan, 0.0],
+    [3, nan, nan, nan, nan, nan, 0.0],
+    [5, nan, nan, nan, nan, nan, 0.0],
+    [6, nan, nan, nan, nan, nan, 0.0],
+    [7, nan, nan, nan, nan, nan, 0.0],
+]
+
+[loads]
+nodal_loads = [[2, 0.0, 0.0, -500.0, 0.0, 0.0, 0.0],
+               [3, 0.0, 0.0, -500.0, 0.0, 0.0, 0.0]]

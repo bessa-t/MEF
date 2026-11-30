@@ -34,8 +34,8 @@ struct Frame3DProperty <: AbstractProperty
     Jz::Float64
 end
 
-# Solids: gauss is the integration order (nothing = full integration of the element)
-struct PlaneStress <: AbstractProperty   # σz = 0: thin plate loaded in its plane
+# Solids and shells: gauss is the integration order (nothing = full integration of the element)
+struct PlaneStress <: AbstractProperty   # σz = 0: thin plate loaded in its plane; also the shell
     t     :: Float64                     # thickness
     gauss :: Union{Int,Nothing}
 end

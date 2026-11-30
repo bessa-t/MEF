@@ -17,22 +17,39 @@ function equivalent_nodal_loads(e::Frame_2D, X, qx, qy)
     return transformation_matrix(e, X)' * f_local          
 end
 
-# Nodal equivalents of a uniform traction (qx, qy), force per area in global axes, on the edge of a
-# solid of thickness t. One row (fx, fy) per edge node: f_a = integral of N_a q t ds
-function edge_nodal_loads(shp, X, qx, qy, t)
+# Length (edge) or area (face) per unit of the parametric domain. J = dNdξ * X has one row per
+# parametric coordinate: the tangent vectors of the facet
+facet_measure(J) = size(J, 1) == 1 ? norm(J) : norm(cross(J[1, :], J[2, :]))
+
+# Nodal equivalents of a uniform traction q, force per area in global axes, on a facet of a solid: an
+# edge of a 2D solid of thickness t, or a face of a 3D solid (t = 1).
+# One row (fx, fy(, fz)) per facet node: f_a = integral of N_a q t dΓ
+function facet_nodal_loads(shp, X, q, t)
     coords = coordinate_matrix(X)
-    f = zeros(length(shape_nodes(shp)), 2)
+    f = zeros(length(shape_nodes(shp)), length(q))
     for (ξ, w) in gauss_points_and_weights(shp, full_order(shp))
-        ds = norm(shape_derivatives(shp, ξ) * coords)     # edge length per unit of ξ
-        f .+= shape_functions(shp, ξ) * [qx qy] .* (t * ds * w)
+        dΓ = facet_measure(shape_derivatives(shp, ξ) * coords)
+        f .+= shape_functions(shp, ξ) * q' .* (t * dΓ * w)
+    end
+    return f
+end
+
+# Adds to f the nodal equivalents of the traction q on one facet: shape shp, nodes conn, thickness t.
+# The facet is an edge or a face of a solid, or the surface of a shell element (its own shape, t = 1);
+# the forces go to the translation DOFs of the nodes.
+function add_facet_load!(f, s::Structure, shp, conn, q, t)
+    loads = facet_nodal_loads(shp, map(n -> s.nodes[n], conn), q, t)   # conn: vector or tuple
+    for (a, n) in enumerate(conn)
+        f[translation_dofs(s.dofmap, n)] .+= loads[a, :]
     end
     return f
 end
 
 # nodal_loads: pairs (node, values) from parse_nodal_rows
 # constant_loads:  (element, qx, qy) from parse_constant_loads
+# surface_loads:  (element, q) from parse_surface_loads, q per area of a shell, in global axes
 # Returns (f_vec, f_dist): loads applied at the nodes and nodal equivalents of the distributed loads.
-function build_F_vector(s::Structure, nodal_loads, constant_loads)
+function build_F_vector(s::Structure, nodal_loads, constant_loads, surface_loads = [])
     n = ndofs(s.dofmap)
     f_vec = zeros(n)
     f_dist = zeros(n)
@@ -46,6 +63,12 @@ function build_F_vector(s::Structure, nodal_loads, constant_loads)
         element = s.elements[e]
         X = element_coords(s, element)
         f_dist[element_dofs(element, s.dofmap)] .+= equivalent_nodal_loads(element, X, qx, qy)
+    end
+
+    # The surface of a shell element is a facet of its own shape
+    for (e, q) in surface_loads
+        element = s.elements[e]
+        add_facet_load!(f_dist, s, shape(element), nodes(element), q, 1.0)
     end
 
     # Trapezoidal loads: not wired in yet (trapezoidal_loads is neither an argument nor read from the TOML)

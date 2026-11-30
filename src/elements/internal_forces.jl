@@ -42,6 +42,22 @@ function get_internal_forces(e::Frame_2D, X, u_e, q = (qa = 0.0, qt = 0.0))
             bending_forces(EI, L, q.qt, u_local[2], u_local[3], u_local[5], u_local[6])...)
 end
 
+# Stress resultants per unit length at the element's parametric centre, in the local basis there:
+# N = t D ε, M = ∫ z σ dz = t³/12 D κ, Q = κ G t γ (shear correction factor κ = 5/6)
+function get_internal_forces(e::Shell8, coords, u_e, q = nothing)
+    shp, X = shape(e), coordinate_matrix(coords)
+    C = section_stiffness(e)
+    Bm, Bb, Bs, _ = shell_strain_matrices(shp, X, (0.0, 0.0), shell_normals(shp, X))
+    N = C.membrane * (Bm * u_e)
+    M = C.bending * (Bb * u_e)
+    Q = C.shear * (Bs * u_e)
+    return (Nxx = N[1], Nyy = N[2], Nxy = N[3], Mxx = M[1], Myy = M[2], Mxy = M[3], Qyz = Q[1], Qxz = Q[2])
+end
+
+# Nodal internal forces of a bar, in global axes (a solid integrates its stresses, see continuum.jl).
+# The loads along the bar are in F, as nodal equivalents
+internal_force_vector(e::StructuralElement, X, u_e) = element_stiffness(e, X) * u_e
+
 # element_q: uniform load of each element, from load_model
 function element_internal_forces(s::Structure, u, element_q)
     return [get_internal_forces(e, element_coords(s, e), u[element_dofs(e, s.dofmap)], q)

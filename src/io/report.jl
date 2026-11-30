@@ -10,6 +10,29 @@ property_str(p::AbstractProperty)   =      # a small area would print as 0.0000
     p.A < 1e-3 ? @sprintf("%12.4e", p.A) : @sprintf("%12.4f", p.A)
 property_str(p::BeamProperty)       = @sprintf("%12.4e", p.Iz)   # Iz can be very small, e.g. 2.1e-6
 
+# Elements table: header and one row per element, by element type. X: coordinates of the element
+function element_header(e::Element, X)
+    g = bar_geometry(e, X)
+    return @sprintf("%4s %5s %5s %12s %12s %12s  %s", "elem", "i", "j", "L", "E",
+                    property_header(e.property), direction_header(g))
+end
+function element_row(k, e::Element, X)
+    g = bar_geometry(e, X)
+    i, j = nodes(e)
+    return @sprintf("%4d %5d %5d %12.4f %12.4e %s  %s", k, i, j, g.L, e.material.E,
+                    property_str(e.property), direction_str(g))
+end
+element_header(::Shell8, X) = @sprintf("%4s %-30s %12s %10s %12s", "elem", "nodes", "E", "nu", "thickness")
+element_row(k, e::Shell8, X) = @sprintf("%4d %-30s %12.4e %10.4f %12.4e", k, join(nodes(e), ","),
+                                        e.material.E, e.material.v, e.property.t)
+
+# Internal forces table: a note above it (or nothing), and the format of one value, by element type
+forces_note(::Element) = nothing
+forces_note(::Shell8) = "Resultants at (xi, eta) = (0, 0), in the local basis at the centre.\n" *
+                        "N and Q = integral of stress through thickness; M = integral of z * stress."
+force_str(::Element, value) = @sprintf(" %14.4f", value)
+force_str(::Shell8, value)  = @sprintf(" %14.6e", value)     # resultants span many orders of magnitude
+
 section_title(io::IO, title) = println(io, "\n", title, "\n", "-"^length(title))
 
 const DOF_LABELS = Dict(UX => "x", UY => "y", UZ => "z", RX => "θx", RY => "θy", RZ => "θz")
@@ -60,18 +83,11 @@ function write_report(io::IO, s::Structure, F, u_pre, u, R, forces)
             length(prescribed), " prescribed)")
 
     section_title(io, "2. Elements")
-    geometry(e) = bar_geometry(e, element_coords(s, e))
     table_per_type(io, s) do numbers
         head = s.elements[numbers[1]]
-        println(io, @sprintf("%4s %5s %5s %12s %12s %12s  %s", "elem", "i", "j", "L", "E",
-                             property_header(head.property), direction_header(geometry(head))))
+        println(io, element_header(head, element_coords(s, head)))
         for k in numbers
-            e = s.elements[k]
-            i, j = nodes(e)
-            g = geometry(e)
-            println(io, @sprintf("%4d %5d %5d %12.4f %12.4e %s  %s", k, i, j,
-                                 g.L, e.material.E, property_str(e.property),
-                                 direction_str(g)))
+            println(io, element_row(k, s.elements[k], element_coords(s, s.elements[k])))
         end
     end
 
@@ -101,10 +117,13 @@ function write_report(io::IO, s::Structure, F, u_pre, u, R, forces)
 
     section_title(io, "7. Internal forces")
     table_per_type(io, s) do numbers
+        head = s.elements[numbers[1]]
+        note = forces_note(head)
+        note === nothing || println(io, note)
         println(io, @sprintf("%4s", "elem"),
                 join(@sprintf(" %14s", name) for name in keys(forces[numbers[1]])))
         for k in numbers
-            println(io, @sprintf("%4d", k), join(@sprintf(" %14.4f", value) for value in forces[k]))
+            println(io, @sprintf("%4d", k), join(force_str(head, value) for value in forces[k]))
         end
     end
 end

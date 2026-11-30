@@ -13,10 +13,13 @@ include("core/geometry.jl")
 include("elements/structural/truss.jl")
 include("elements/structural/bernoulli_beam.jl")
 include("elements/structural/frame.jl")
+include("elements/structural/shell.jl")
 include("elements/solids/continuum.jl")
 include("elements/solids/tri3.jl")
 include("elements/solids/quad4.jl")
 include("elements/solids/quad8.jl")
+include("elements/solids/tet4.jl")
+include("elements/solids/hex8.jl")
 
 include("core/assemble.jl")
 include("io/gmsh.jl")
@@ -39,20 +42,28 @@ function analyze(input_path::AbstractString)
     solid  = element_family(first(s.elements)) == :solid
     forces = solid ? nothing : element_internal_forces(s, u, element_q)
 
-    return (; s, K, F, u_pre, u, R, forces)
+    # residual: zero at the free DOFs (equilibrium), the support reactions at the prescribed ones
+    f_int  = build_internal_force_vector(s, u)
+    r      = f_int - F
+
+    return (; s, K, F, u_pre, u, R, forces, f_int, r)
 end
 
 # Full analysis: analyze, then write outputs/<input name>: the .txt report of a bar model, or the
-# .vtk file (ParaView) of a solid model
+# .vtk file (ParaView) of a solid model, for which the residual check is also printed
 function run_analysis(input_path::AbstractString;
                       output_dir = joinpath(@__DIR__, "..", "outputs"))
-    (; s, F, u_pre, u, R, forces) = analyze(input_path)
+    (; s, F, u_pre, u, R, forces, f_int, r) = analyze(input_path)
 
     mkpath(output_dir)
     base = joinpath(output_dir, splitext(basename(input_path))[1])
+    forces === nothing || return write_report(base * ".txt", s, F, u_pre, u, R, forces)
+
     # solids have no stresses nor text report yet
-    forces === nothing && return write_vtk(base * ".vtk", s, u)
-    return write_report(base * ".txt", s, F, u_pre, u, R, forces)
+    @printf("Residual at the free DOFs: |r| / |f_int| = %.1e\n",
+            norm(r[isnan.(u_pre)]) / norm(f_int))
+    return write_vtk(base * ".vtk", s, "displacement" => u, "external_force" => F,
+                     "internal_force" => f_int, "residual" => r)
 end
 end
 

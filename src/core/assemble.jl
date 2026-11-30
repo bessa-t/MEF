@@ -35,3 +35,15 @@ function build_global_stiffness_matrix(s::Structure)
 
     return sparse(rows, cols, vals, n, n)
 end
+
+# Global internal forces: those of each element, summed at its DOFs
+function build_internal_force_vector(s::Structure, u)
+    f_int = zeros(ndofs(s.dofmap))
+
+    for e in s.elements
+        idx = element_dofs(e, s.dofmap)
+        f_int[idx] .+= internal_force_vector(e, element_coords(s, e), u[idx])
+    end
+
+    return f_int
+end

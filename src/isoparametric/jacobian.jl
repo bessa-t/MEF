@@ -2,14 +2,17 @@
 # Generic in the dimension d, which comes from the sizes of the matrices.
 #   dNdξ : d × N derivatives in the parametric domain, one row per parametric
 #          coordinate: ∂N/∂ξ, then ∂N/∂η (d ≥ 2), then ∂N/∂ζ (d = 3)
-#   X    : N × d node coordinates, row a = node a: (x, y) or (x, y, z)
+#   X    : N × d node coordinates, row a = node a: (x, y) or (x, y, z); see coordinate_matrix
 # Returns (dNdx, det J), with dNdx = J \ dNdξ (d × N).
-# det J = 0 (degenerate element) is an error: J has no inverse. det J < 0 (inverted element, or
-# nodes not counterclockwise) only warns. The node numbers are unknown here, so both messages show X.
+# det J ≤ 0 is an error: a degenerate or inverted element, or nodes in the wrong order, would give a
+# wrong Ke. The node numbers are unknown here, so the message shows X.
 function jacobian(dNdξ, X)
     J = dNdξ * X
     detJ = det(J)
-    iszero(detJ) && error("det J = 0: degenerate element, node coordinates (one per row): $X")
-    detJ < 0 && @warn "det J = $detJ < 0: inverted element, or nodes not counterclockwise" X
+    detJ > 0 || error("det J = $detJ ≤ 0: degenerate or inverted element, or nodes in the wrong ",
+                      "order (counterclockwise in 2D). Node coordinates (one per row): $X")
     return J \ dNdξ, detJ
 end
+
+# Node coordinates as one vector per node (element_coords) -> the N × d matrix X of jacobian
+coordinate_matrix(X) = permutedims(reduce(hcat, X))

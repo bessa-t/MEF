@@ -26,5 +26,8 @@ ndofs(m::DofMap) = length(m.dofs)
 # Global DOFs of node n, in canonical order (the order of the values in supports and nodal loads)
 node_dofs(m::DofMap, n) = [m.ids[(n, t)] for t in instances(DofType) if haskey(m.ids, (n, t))]
 
+# Global DOFs of the translations of node n (ux, uy(, uz)): where a force acts, also on a shell node
+translation_dofs(m::DofMap, n) = [m.ids[(n, t)] for t in (UX, UY, UZ) if haskey(m.ids, (n, t))]
+
 # Global DOFs of the element, node by node, in the order of the rows of Ke
 element_dofs(e::Element, m::DofMap) = [m.ids[(n, t)] for n in nodes(e) for t in dof_types(e)]

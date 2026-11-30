@@ -1,10 +1,12 @@
 # Mesh of the cantilever beam, L × h = 1 × 0.15 m:
-#   julia --project=. scripts/beam.jl      -> meshes/beam_q4_8x2.msh
-# Physical groups: "domain" (the area), "fixed" (left edge), "top" (loaded edge)
+#   julia --project=. scripts/beam.jl      -> meshes/beam_{q4,t3,q8}_{8x2,16x4,32x8}.msh
+# Physical groups: "domain" (the area), "fixed" (left edge), "top" (loaded edge), "tip" (the point
+# at x = L, y = h)
 using Gmsh: gmsh
 
-# nx elements along the length, ny along the height
-function beam_mesh(path, nx, ny; L = 1.0, h = 0.15)
+# nx cells along the length, ny along the height. quad = true: one quadrilateral per cell;
+# false: two triangles. order = 2: quadratic elements (Q8, with 3-node edges)
+function beam_mesh(path, nx, ny; quad = true, order = 1, L = 1.0, h = 0.15)
     gmsh.initialize()
     gmsh.model.add("beam")
     geo = gmsh.model.geo
@@ -30,8 +32,9 @@ function beam_mesh(path, nx, ny; L = 1.0, h = 0.15)
     gmsh.model.addPhysicalGroup(2, [surface], -1, "domain")
     gmsh.model.addPhysicalGroup(1, [left],    -1, "fixed")
     gmsh.model.addPhysicalGroup(1, [top],     -1, "top")
+    gmsh.model.addPhysicalGroup(0, [p3],      -1, "tip")    # top right corner: point load
 
-    # 5. structured grid of quadrilaterals (nodes per line = elements + 1)
+    # 5. structured grid (nodes per line = cells + 1)
     for line in (bottom, top)
         gmsh.model.mesh.setTransfiniteCurve(line, nx + 1)
     end
@@ -39,10 +42,12 @@ function beam_mesh(path, nx, ny; L = 1.0, h = 0.15)
         gmsh.model.mesh.setTransfiniteCurve(line, ny + 1)
     end
     gmsh.model.mesh.setTransfiniteSurface(surface)
-    gmsh.model.mesh.setRecombine(2, surface)          # without this line: triangles
+    quad && gmsh.model.mesh.setRecombine(2, surface)  # without it: triangles
 
     # 6. generate and write
     gmsh.option.setNumber("Mesh.MshFileVersion", 2.2)
+    gmsh.option.setNumber("Mesh.ElementOrder", order)
+    gmsh.option.setNumber("Mesh.SecondOrderIncomplete", 1)   # 8-node quadrilaterals, not 9
     gmsh.model.mesh.generate(2)
     mkpath(dirname(path))
     gmsh.write(path)
@@ -50,5 +55,8 @@ function beam_mesh(path, nx, ny; L = 1.0, h = 0.15)
     return path
 end
 
-path = joinpath(@__DIR__, "..", "meshes", "beam_q4_8x2.msh")
-println("Mesh written to ", normpath(beam_mesh(path, 8, 2)))
+for (name, quad, order) in (("q4", true, 1), ("t3", false, 1), ("q8", true, 2)),
+        (nx, ny) in ((8, 2), (16, 4), (32, 8))
+    path = joinpath(@__DIR__, "..", "meshes", "beam_$(name)_$(nx)x$(ny).msh")
+    println("Mesh written to ", normpath(beam_mesh(path, nx, ny; quad, order)))
+end

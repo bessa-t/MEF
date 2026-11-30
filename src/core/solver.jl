@@ -7,9 +7,10 @@ function solve_system(K, F, u_pre)
     Kff = K[free, free]
     rhs = F[free] - K[free, prescribed] * u_pre[prescribed]
 
-    uf =  Kff \ rhs
+    # Kff of a stable structure is symmetric positive definite: Cholesky is faster than LU and uses
+    # less memory. It throws PosDefException on some mechanisms, but not on all of them
+    uf = cholesky(Symmetric(Kff)) \ rhs
 
-  
     u = copy(u_pre)
     u[free] = uf
 
