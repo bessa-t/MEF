@@ -63,3 +63,21 @@ function element_internal_forces(s::Structure, u, element_q)
     return [get_internal_forces(e, element_coords(s, e), u[element_dofs(e, s.dofmap)], q)
             for (e, q) in zip(s.elements, element_q)]
 end
+
+# Global Cauchy stress tensor, including the transverse stress in plane strain.
+function element_stresses(e::SolidElement, X, u_e)
+    shp = shape(e)
+    coords = coordinate_matrix(X)
+    D = constitutive_matrix(e.material, e.property)
+    return map(shape_nodes(shp)) do ξ
+        dNdx, _ = jacobian(shape_derivatives(shp, ξ), coords)
+        σ = D * (strain_displacement(e.property, dNdx) * u_e)
+        if e.property isa PlaneProperty
+            xx, yy, xy = σ
+            zz = e.property isa PlaneStrain ? e.material.v * (xx + yy) : 0.0
+            return [xx xy 0.; xy yy 0.; 0. 0. zz]
+        end
+        xx, yy, zz, yz, xz, xy = σ
+        return [xx xy xz; xy yy yz; xz yz zz]
+    end
+end

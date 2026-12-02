@@ -1,7 +1,7 @@
 # Figures of the report (trabalho 3), from the examples in inputs/, with the labels in Portuguese:
 #   julia --project=. scripts/plots.jl      -> relatorios/r3/figures/*.pdf
 # The list of figures is fixed here; the values come from analyze, so the figures follow the solver.
-# The stresses are not computed yet: only displacements are shown.
+# Run with --stresses to render only the nodal stress figures.
 using CairoMakie, LinearAlgebra, Printf
 include(joinpath(@__DIR__, "..", "src", "Direct_Stiffness.jl"))
 using .DirectStiffness: analyze, node_dofs, ndofs, nodes, type_name
@@ -91,21 +91,30 @@ function draw_2d(model; scale, colorrange, unit, u_unit, u_factor, titles)
                           for t in TRIANGLES[type_name(e)]])
     rings = ring.(s.elements)
 
+    subtitle = "$(titles[2])deslocamentos × $(round(Int, scale))"
+    return field_2d(X, faces, rings, u_factor .* magnitude.(u); colorrange, unit,
+                    title = titles[1], subtitle, label = "|u| [$u_unit]", original = s.nodes)
+end
+
+function field_2d(X, faces, rings, values; colorrange, unit, title, subtitle, label, original = nothing)
+    bounds = isnothing(original) ? X : [original; X]
     # 500 points along the longer side, in the proportions of the drawing
-    low  = reduce((a, b) -> min.(a, b), [s.nodes; X])
-    high = reduce((a, b) -> max.(a, b), [s.nodes; X])
+    low  = reduce((a, b) -> min.(a, b), bounds)
+    high = reduce((a, b) -> max.(a, b), bounds)
     w, h = high .- low
     width, height = w >= h ? (500, 500h / w) : (450w / h, 450)
 
     fig = Figure()
     ax = Axis(fig[1, 1]; aspect = DataAspect(), width, height, xlabel = "x [$unit]",
               ylabel = "y [$unit]", xtickformat = comma, ytickformat = comma,
-              title = titles[1], subtitle = "$(titles[2])deslocamentos × $(round(Int, scale))")
-    linesegments!(ax, edges(Point2f.(s.nodes), rings), color = (:gray, 0.5), linewidth = 0.5)
-    mesh!(ax, permutedims(reduce(hcat, X)), faces, color = u_factor .* magnitude.(u),
+              title, subtitle)
+    if original !== nothing
+        linesegments!(ax, edges(Point2f.(original), rings), color = (:gray, 0.5), linewidth = 0.5)
+    end
+    mesh!(ax, permutedims(reduce(hcat, X)), faces, color = values,
           colormap = :viridis, colorrange = colorrange)
     linesegments!(ax, edges(Point2f.(X), rings), color = :black, linewidth = 0.4)
-    Colorbar(fig[1, 2]; colormap = :viridis, colorrange, label = "|u| [$u_unit]", tickformat = comma)
+    Colorbar(fig[1, 2]; colormap = :viridis, colorrange, label, tickformat = comma)
     resize_to_layout!(fig)                    # the figure takes the size of the drawing
     return fig
 end
@@ -189,7 +198,35 @@ end
 
 # ---------------------------------------------------------------------------------------------------
 
+# Duplicate vertices across elements to colour each triangle from its own nodal stresses.
+function nodal_stress(input, component; factor, unit, title, label)
+    (; s, stresses) = analyze("inputs/$input.toml")
+    X = eltype(s.nodes)[]
+    values = Float64[]
+    triangles = NTuple{3, Int}[]
+    rings = Vector{Int}[]
+    for (e, tensors) in zip(s.elements, stresses)
+        offset = length(X)
+        conn = nodes(e)
+        append!(X, (s.nodes[n] for n in conn))
+        append!(values, (factor * t[component, component] for t in tensors))
+        append!(triangles, (offset .+ tri for tri in TRIANGLES[type_name(e)]))
+        push!(rings, [offset + findfirst(==(n), conn) for n in ring(e)])
+    end
+    faces = permutedims(reduce(hcat, collect.(triangles)))
+    return field_2d(X, faces, rings, values; colorrange = extrema(values), unit, title,
+                    subtitle = "tensões nos nós dos elementos", label = "$label [MPa]")
+end
+
+stress_figures() = [
+    "beam_q8_stress_xx" => nodal_stress("beam_q8", 1; factor = 0.001, unit = "m",
+        title = "Viga em balanço · tensão longitudinal", label = "σxx"),
+    "plate_q8_n8_stress_yy" => nodal_stress("plate_q8_n8", 2; factor = 1., unit = "mm",
+        title = "Placa com furo · tensão na direção da carga", label = "σyy")
+]
+
 figure_list() = [
+    stress_figures();
     "beam_convergence" => beam_convergence();
 
     comparison(draw_2d, [
@@ -219,7 +256,7 @@ figure_list() = [
 ]
 
 mkpath(FIGURES)
-for (name, figure) in figure_list()
+for (name, figure) in ("--stresses" in ARGS ? stress_figures() : figure_list())
     path = joinpath(FIGURES, name * ".pdf")
     save(path, figure)
     println("Figure written to ", normpath(path))

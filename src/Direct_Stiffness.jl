@@ -38,32 +38,33 @@ function analyze(input_path::AbstractString)
 
     K      = build_global_stiffness_matrix(s)
     u, R   = solve_system(K, F, u_pre)
-    # stresses of solid elements are not implemented yet
     solid  = element_family(first(s.elements)) == :solid
     forces = solid ? nothing : element_internal_forces(s, u, element_q)
+
+    stresses = solid ? [element_stresses(e, element_coords(s, e), u[element_dofs(e, s.dofmap)])
+                        for e in s.elements] : nothing
 
     # residual: zero at the free DOFs (equilibrium), the support reactions at the prescribed ones
     f_int  = build_internal_force_vector(s, u)
     r      = f_int - F
 
-    return (; s, K, F, u_pre, u, R, forces, f_int, r)
+    return (; s, K, F, u_pre, u, R, forces, f_int, r, stresses)
 end
 
 # Full analysis: analyze, then write outputs/<input name>: the .txt report of a bar model, or the
 # .vtk file (ParaView) of a solid model, for which the residual check is also printed
 function run_analysis(input_path::AbstractString;
                       output_dir = joinpath(@__DIR__, "..", "outputs"))
-    (; s, F, u_pre, u, R, forces, f_int, r) = analyze(input_path)
+    (; s, F, u_pre, u, R, forces, f_int, r, stresses) = analyze(input_path)
 
     mkpath(output_dir)
     base = joinpath(output_dir, splitext(basename(input_path))[1])
     forces === nothing || return write_report(base * ".txt", s, F, u_pre, u, R, forces)
 
-    # solids have no stresses nor text report yet
     @printf("Residual at the free DOFs: |r| / |f_int| = %.1e\n",
             norm(r[isnan.(u_pre)]) / norm(f_int))
     return write_vtk(base * ".vtk", s, "displacement" => u, "external_force" => F,
-                     "internal_force" => f_int, "residual" => r)
+                     "internal_force" => f_int, "residual" => r; stresses)
 end
 end
 
